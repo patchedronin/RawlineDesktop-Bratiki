@@ -157,9 +157,11 @@ completed full run -> verify-desktop -> packages + UI tour -> existing release c
 - На Ubuntu 22.04 потребовался явный выбор Python 3.12 перед транспортами:
   системный Python 3.10 не содержит `hashlib.file_digest`. Исправление проверено
   на всех трёх затронутых Linux-целях.
-- `desktop_run_id=47168563653` проверяется отдельным прогоном
-  [47178144545](https://github.com/patchedronin/RawlineDesktop-Bratiki/actions/runs/47178144545).
-  Его результат пока ожидается. Изменения остаются в feature-ветке;
+- `desktop_run_id=47168563653` проверен отдельным успешным прогоном
+  [47178144545](https://github.com/patchedronin/RawlineDesktop-Bratiki/actions/runs/47178144545)
+  за 11:31. Проверка всех 11 сборок заняла 17 секунд; Go, C++ и Android
+  получили `skipped`. Повторная упаковка, SHA-256 архивов, Arch, UI tour и
+  обновление/удаление Windows прошли. Изменения остаются в feature-ветке;
   шаги публикации релиза и продвижения stable пропущены.
 
 ## Related Decisions
