@@ -388,6 +388,13 @@ jobs:
     steps:
       - name: Checking out sources
         uses: actions/checkout@v7.0.1
+      - name: Select Python for native cache and archive verification
+        # Ubuntu 22.04 defaults to Python 3.10, before hashlib.file_digest.
+        # Qt sets up Python later, after the native transports already ran.
+        if: startsWith(matrix.platform, 'ubuntu-22.04')
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - name: Checking out the web dashboard
         uses: actions/checkout@v7.0.1
         with:
