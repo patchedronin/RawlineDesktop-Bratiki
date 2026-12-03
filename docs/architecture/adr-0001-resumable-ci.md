@@ -120,7 +120,10 @@ completed full run -> verify-desktop -> packages + UI tour -> existing release c
 - **Memory:** Локальные JSON/hash-проверки не требуют загрузки больших архивов
   целиком; checksum архива считается потоком.
 - **Load Time:** На повторном Windows-прогоне может исчезнуть около 26 минут
-  прежней сборки транспортов. Это оценка по исходному прогону, не новый замер.
+  прежней сборки транспортов по исходной оценке. Проверка 03.12.2026 подтвердила
+  сокращение задачи Go с 7:45 до 0:25, а desktop с транспортами — с 24:03 до 4:06.
+  Все четыре нативных транспорта повторно использованы без компиляции. Это
+  сравнение двух Windows-прогонов, а не измерение ускорения полной матрицы.
 - **Network:** Вместо checkout/toolchain/dependency downloads для готового
   компонента передаётся его бинарный и исходный набор. На Go cache hit для Linux
   не скачивается Chromium toolchain.
@@ -138,6 +141,17 @@ completed full run -> verify-desktop -> packages + UI tour -> existing release c
 - Успешный GitHub Windows build и сохранение каждого transport cache.
 - Повторный прогон использует кэши; длительности фиксируются без обещаний
   ускорения до измерения.
+
+### Validation Results — 2026-12-03
+
+- [Windows-прогон 47144659273](https://github.com/patchedronin/RawlineDesktop-Bratiki/actions/runs/47144659273)
+  на `f44a01c9` успешен: тесты, desktop, ZIP и UI tour; общее время 20:07.
+- Подтверждены попадания в Go-кэш и кэши CSQTT, MRTT, SlipStream и AIVPN.
+- Первый прогон выявил раскладку одиночного артефакта `download-artifact v8`;
+  упаковщик и проверка метаданных теперь поддерживают её. Локально прошли
+  53 теста и `actionlint 1.7.12`.
+- Полная матрица и `desktop_run_id` требуют отдельной облачной проверки.
+  Изменения остаются в feature-ветке; релиз не опубликован.
 
 ## Related Decisions
 
