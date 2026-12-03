@@ -2,6 +2,8 @@ name: Bratiki desktop CI
 on:
   push:
     branches: [dev, stable]
+  pull_request:
+    branches: [dev, stable]
   workflow_dispatch:
 jobs:
   smoke:
@@ -10,6 +12,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Style and boundary checks
+      - name: Build recovery and interface regression checks
         run: |
-          python3 -m unittest discover -s script -p test_ui_regressions.py
+          python3 -m unittest discover -s script -p 'test_*.py'
+          cmake -DROOT="$GITHUB_WORKSPACE" -P cmake/EngineBoundary.cmake

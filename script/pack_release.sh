@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-USAGE="usage: pack_release.sh <windows|linux-amd64|linux-arm64|macos|debug> <tag>"
+USAGE="usage: pack_release.sh <windows-amd64|windows|linux-amd64|linux-arm64|macos|debug> <tag>"
 TARGET="${1:?$USAGE}"
 export TAG="${2:?$USAGE}"
 export ROOT="$PWD"
@@ -86,6 +86,10 @@ run_task() {
 export -f build_installer zip_dir zip_app zip_debug pack_deb pack_rpm run_task
 
 case "$TARGET" in
+windows-amd64)
+    untar 'windows-amd64' --exclude='*.pdb'
+    TASKS=("zip-windows64 zip_dir windows-amd64 windows64")
+    ;;
 windows)
     untar 'windows*' --exclude='*.pdb'
     TASKS=(

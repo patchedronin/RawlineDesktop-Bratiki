@@ -1,12 +1,19 @@
 # Bratiki desktop release build (fork of ttrroyy/Rawline)
 name: Rawline release
+run-name: Rawline ${{ inputs.tag }} · ${{ inputs.build_scope || 'windows-amd64' }}${{ inputs.desktop_run_id != '' && ' · packaging recovery' || '' }}
 on:
   workflow_dispatch:
     inputs:
       tag:
         description: "Release Tag and version"
         required: true
-        default: "1.0"
+        default: "1.2.2.3"
+      build_scope:
+        description: "Windows x64 for iteration; full for all platforms and publication"
+        type: choice
+        options: [windows-amd64, full]
+        default: windows-amd64
+        required: true
       publish:
         description: "r for normal release, p for prerelease, leave empty to not publish anything"
         required: false
@@ -23,8 +30,59 @@ on:
       pack_run_id:
         description: "Repack macOS/debug only; reuse the verified ARM binary and Windows/Linux packages from this run"
         required: false
+      desktop_run_id:
+        description: "Start at packaging: reuse all 11 successful desktop builds from a completed run, including a failed packaging run"
+        required: false
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+      go_matrix: ${{ steps.plan.outputs.go_matrix }}
+      cpp_matrix: ${{ steps.plan.outputs.cpp_matrix }}
+      pack_matrix: ${{ steps.plan.outputs.pack_matrix }}
+      test_oses: ${{ steps.plan.outputs.test_oses }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Test build planning, recovery and native cache integrity
+        run: |
+          python3 -m unittest discover -s script -p test_ci_plan.py
+          python3 -m unittest discover -s script -p test_native_artifact_cache.py
+          python3 -m unittest discover -s script -p test_verify_common_artifacts.py
+          python3 -m unittest discover -s script -p test_desktop_build_receipt.py
+      - name: Validate inputs before allocating build runners
+        id: plan
+        env:
+          CI_BUILD_SCOPE: ${{ inputs.build_scope }}
+          CI_VERSION: ${{ inputs.tag }}
+          CI_PUBLISH: ${{ inputs.publish }}
+          CI_COMMON_RUN: ${{ inputs.common_run_id }}
+          CI_CPP_RUN: ${{ inputs.cpp_run_id }}
+          CI_PACK_RUN: ${{ inputs.pack_run_id }}
+          CI_DESKTOP_RUN: ${{ inputs.desktop_run_id }}
+        run: python3 script/ci_plan.py
+  verify-desktop:
+    needs: plan
+    if: inputs.desktop_run_id != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      desktop_sha: ${{ steps.verify.outputs.desktop_sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Verify complete tested desktop artifacts before repackaging
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_RUN_ID: ${{ inputs.desktop_run_id }}
+          BUILD_VERSION: ${{ inputs.tag }}
+        run: python3 script/verify_common_artifacts.py
   verify-pack:
+    needs: plan
     if: inputs.pack_run_id != ''
     runs-on: ubuntu-latest
     permissions:
@@ -42,6 +100,7 @@ jobs:
           python3 -m unittest discover -s script -p test_verify_common_artifacts.py
           python3 script/verify_common_artifacts.py
   verify-cpp:
+    needs: plan
     if: inputs.cpp_run_id != ''
     runs-on: ubuntu-latest
     permissions:
@@ -60,6 +119,7 @@ jobs:
           python3 -m unittest discover -s script -p test_verify_common_artifacts.py
           python3 script/verify_common_artifacts.py
   verify-common:
+    needs: plan
     if: inputs.common_run_id != ''
     runs-on: ubuntu-latest
     permissions:
@@ -76,7 +136,8 @@ jobs:
           COMMON_RUN_ID: ${{ inputs.common_run_id }}
         run: python3 script/verify_common_artifacts.py
   lint:
-    if: inputs.common_run_id == ''
+    needs: plan
+    if: inputs.common_run_id == '' && inputs.desktop_run_id == ''
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -88,13 +149,14 @@ jobs:
         run: python3 -m unittest discover -s script -p test_ui_regressions.py
   test-qwdtt:
     name: qWDTT and CSQTT tests (${{ matrix.os }})
-    if: inputs.common_run_id == ''
+    needs: plan
+    if: inputs.common_run_id == '' && inputs.desktop_run_id == ''
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        os: ${{ fromJSON(needs.plan.outputs.test_oses) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -163,49 +225,12 @@ jobs:
           RAWLINE_TEST_FIREFOX: '1'
         run: go test -race ./internal/relay -run TestFirefoxBrowser -count=1
   build-go:
-    if: inputs.common_run_id == ''
-    needs: test-qwdtt
+    if: inputs.common_run_id == '' && inputs.desktop_run_id == ''
+    needs: [plan, lint, test-qwdtt]
     permissions:
       contents: read
     strategy:
-      matrix:
-        include:
-          - cross_os: windows
-            cross_arch: amd64
-            go_version: "1.27.2"
-            runner: ubuntu-22.04
-          - cross_os: windows
-            cross_arch: arm64
-            go_version: "1.27.2"
-            runner: ubuntu-22.04
-          - cross_os: linux
-            cross_arch: amd64
-            go_version: "1.27.2"
-            runner: ubuntu-22.04
-          - cross_os: linux
-            cross_arch: arm64
-            go_version: "1.27.2"
-            runner: ubuntu-22.04
-          - cross_os: darwin
-            cross_arch: amd64
-            go_version: "1.27.2"
-            runner: macos-15-intel
-          - cross_os: darwin
-            cross_arch: arm64
-            go_version: "1.27.2"
-            runner: macos-15-intel
-          - cross_os: darwinlegacy
-            cross_arch: amd64
-            go_version: "1.27.2"
-            runner: macos-15-intel
-          - cross_os: windowslegacy
-            cross_arch: amd64
-            go_version: "1.27.2"
-            runner: macos-15-intel
-          - cross_os: windowslegacy
-            cross_arch: 386
-            go_version: "1.27.2"
-            runner: macos-15-intel
+      matrix: ${{ fromJSON(needs.plan.outputs.go_matrix) }}
       fail-fast: false
     runs-on: ${{ matrix.runner }}
     env:
@@ -218,7 +243,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: artifacts.tgz
-          key: CommonCache-${{ matrix.cross_os }}-${{ matrix.cross_arch }}-${{ hashFiles('freeturn/*.go', 'script/build_freeturn.sh', 'script/build_go.sh', 'res/font/FONTS-LICENSE.txt', 'script/build_openflux.sh', 'script/openflux/**', 'script/build_olcrtc.sh', 'script/olcrtc/**', 'script/build_dnstunnels.sh', 'script/openfluxkey/**', 'script/build_wdttplus.sh', 'script/tune_wdttplus_netstack.py', 'script/dnstun/**', 'script/masterdns/**', 'script/cottendns/**', 'script/soar/**',  'script/s3bypass/**', 'script/fetch_pinned_source.py', 'transport-sources.lock.json', 'core/**', 'qwdtt/**', 'sstp/**') }}-${{ matrix.go_version }}
+          key: CommonCache-v2-${{ matrix.cross_os }}-${{ matrix.cross_arch }}-${{ hashFiles('freeturn/*.go', 'script/build_freeturn.sh', 'script/build_go.sh', 'res/font/FONTS-LICENSE.txt', 'script/build_openflux.sh', 'script/openflux/**', 'script/build_olcrtc.sh', 'script/olcrtc/**', 'script/build_dnstunnels.sh', 'script/openfluxkey/**', 'script/build_wdttplus.sh', 'script/tune_wdttplus_netstack.py', 'script/dnstun/**', 'script/masterdns/**', 'script/cottendns/**', 'script/soar/**', 'script/s3bypass/**', 'script/fetch_pinned_source.py', 'transport-sources.lock.json', 'core/**', 'qwdtt/**', 'sstp/**', 'updater/**', '3rdparty/**', 'LICENSE', '.gitattributes') }}-${{ matrix.go_version }}
       - name: Install Golang
         if: steps.cache-common.outputs.cache-hit != 'true'
         uses: actions/setup-go@v7.0.0
@@ -226,6 +251,9 @@ jobs:
           go-version: ${{ matrix.go_version }}
           cache-dependency-path: |
             core/go.sum
+            qwdtt/go.sum
+            updater/go.sum
+            sstp/go.sum
       - name: Install Golang For Legacy OS
         if: steps.cache-common.outputs.cache-hit != 'true' && contains( matrix.cross_os, 'legacy' )
         run: |
@@ -244,7 +272,7 @@ jobs:
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
           go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
       - name: Clone cronet-go
-        if: matrix.cross_os == 'linux'
+        if: steps.cache-common.outputs.cache-hit != 'true' && matrix.cross_os == 'linux'
         run: |
           set -xeuo pipefail
           git init ~/cronet-go
@@ -253,7 +281,7 @@ jobs:
           git -C ~/cronet-go checkout FETCH_HEAD
           git -C ~/cronet-go submodule update --init --recursive --depth=1
       - name: Download Chromium toolchain
-        if: matrix.cross_os == 'linux'
+        if: steps.cache-common.outputs.cache-hit != 'true' && matrix.cross_os == 'linux'
         run: |
           set -xeuo pipefail
           cd ~/cronet-go
@@ -266,7 +294,7 @@ jobs:
           done
           exit 1
       - name: Set Chromium toolchain environment
-        if: matrix.cross_os == 'linux'
+        if: steps.cache-common.outputs.cache-hit != 'true' && matrix.cross_os == 'linux'
         run: |
           set -xeuo pipefail
           cd ~/cronet-go
@@ -292,8 +320,11 @@ jobs:
           name: Rawline-${{ github.sha }}-Common-${{ matrix.cross_os }}-${{ matrix.cross_arch }}
           path: artifacts.tgz
           compression-level: 0
+          overwrite: true
+          retention-days: 14
   build-android:
-    if: inputs.common_run_id == ''
+    needs: [plan, lint]
+    if: inputs.common_run_id == '' && inputs.desktop_run_id == '' && needs.plan.outputs.scope == 'full'
     permissions:
       contents: read
     runs-on: ubuntu-22.04
@@ -338,28 +369,13 @@ jobs:
       contents: read
       actions: read
     needs:
+      - plan
       - build-go
       - verify-common
       - verify-cpp
-    if: always() && inputs.pack_run_id == '' && (needs.verify-cpp.result == 'success' || needs.verify-cpp.result == 'skipped') && ((needs.build-go.result == 'success' && needs.verify-common.result == 'skipped') || (needs.build-go.result == 'skipped' && needs.verify-common.result == 'success'))
+    if: always() && !cancelled() && needs.plan.result == 'success' && inputs.pack_run_id == '' && inputs.desktop_run_id == '' && (needs.verify-cpp.result == 'success' || needs.verify-cpp.result == 'skipped') && ((needs.build-go.result == 'success' && needs.verify-common.result == 'skipped') || (needs.build-go.result == 'skipped' && needs.verify-common.result == 'success'))
     strategy:
-      matrix:
-        include: >-
-          ${{ fromJSON(inputs.cpp_run_id != '' &&
-          '[{"platform":"macos-15-intel","qt_version":"6.12.0","target":"arm64","dest_suffix":"darwin-arm64","common":"darwin-arm64","launcher":"ccache"}]' ||
-          '[
-          {"platform":"windows-latest","qt_version":"6.12.0","target":"x64","dest_suffix":"windows-amd64","common":"windows-amd64","launcher":"sccache"},
-          {"platform":"windows-11-arm","qt_version":"6.12.0","target":"arm64","dest_suffix":"windows-arm64","common":"windows-arm64","launcher":""},
-          {"platform":"ubuntu-22.04","qt_version":"6.12.0","target":"x86_64","dest_suffix":"linux-amd64","common":"linux-amd64","launcher":"ccache"},
-          {"platform":"ubuntu-22.04","qt_version":"6.2.0","target":"x86_64","dest_suffix":"linux-amd64-system-qt","common":"linux-amd64","launcher":"ccache"},
-          {"platform":"ubuntu-24.04-arm","qt_version":"6.12.0","target":"aarch64","dest_suffix":"linux-arm64","common":"linux-arm64","launcher":"ccache"},
-          {"platform":"ubuntu-22.04-arm","qt_version":"6.2.0","target":"aarch64","dest_suffix":"linux-arm64-system-qt","common":"linux-arm64","launcher":"ccache"},
-          {"platform":"macos-15-intel","qt_version":"6.12.0","target":"x86_64","dest_suffix":"darwin-amd64","common":"darwin-amd64","launcher":"ccache"},
-          {"platform":"macos-15-intel","qt_version":"6.12.0","target":"arm64","dest_suffix":"darwin-arm64","common":"darwin-arm64","launcher":"ccache"},
-          {"platform":"macos-15-intel","qt_version":"6.4.3","target":"x86_64","dest_suffix":"darwinlegacy-amd64","common":"darwinlegacy-amd64","launcher":"ccache"},
-          {"platform":"windows-latest","qt_version":"6.2.13","target":"x64","dest_suffix":"windowslegacy-amd64","common":"windowslegacy-amd64","launcher":"sccache"},
-          {"platform":"windows-2022","qt_version":"6.2.13","target":"x86","dest_suffix":"windowslegacy-386","common":"windowslegacy-386","launcher":"sccache"}
-          ]') }}
+      matrix: ${{ fromJSON(needs.plan.outputs.cpp_matrix) }}
       fail-fast: false
     runs-on: ${{ matrix.platform }}
     env:
@@ -411,17 +427,26 @@ jobs:
           if (!(Test-Path (Join-Path $nasmDirectory 'nasm.exe'))) { throw 'NASM executable missing' }
           $nasmDirectory | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Build original CSQTT transport
-        shell: bash
-        run: bash script/build_csqtt.sh
+        uses: ./.github/actions/cached-native
+        with:
+          component: csqtt
+          arch: ${{ matrix.target }}
       - name: Build MRTT transport
-        shell: bash
-        run: bash script/build_mrtt.sh
+        uses: ./.github/actions/cached-native
+        with:
+          component: mrtt
+          arch: ${{ matrix.target }}
       - name: Build SlipStream client
-        shell: bash
-        run: bash script/build_slipstream.sh
+        if: runner.os != 'Windows' || matrix.target != 'x86'
+        uses: ./.github/actions/cached-native
+        with:
+          component: slipstream
+          arch: ${{ matrix.target }}
       - name: Build AIVPN client
-        shell: bash
-        run: bash script/build_aivpn.sh
+        uses: ./.github/actions/cached-native
+        with:
+          component: aivpn
+          arch: ${{ matrix.target }}
       - name: Download Artifacts
         uses: actions/download-artifact@v8.0.1
         with:
@@ -529,31 +554,6 @@ jobs:
         run: |
           $process = Start-Process -FilePath "$env:DEST/Rawline.exe" -ArgumentList '--self-test-core-startup' -Wait -PassThru -WindowStyle Hidden
           if ($process.ExitCode -ne 0) { throw "Packaged core startup failed: $($process.ExitCode)" }
-      - name: Photograph the new interface
-        if: ${{ !inputs.skip_ui_tests && matrix.dest_suffix == 'windows-amd64' }}
-        shell: pwsh
-        run: |
-          # From a copy: the portable build keeps its data next to the program, and the package must ship none.
-          $app = "$env:RUNNER_TEMP/ui-tour-app"
-          Copy-Item -Recurse "$env:DEST" $app
-          $shots = "$env:RUNNER_TEMP/ui-tour"
-          $env:QT_FORCE_STDERR_LOGGING = '1'
-          $tourLog = "$env:RUNNER_TEMP/ui-tour-stderr.txt"
-          $process = Start-Process -FilePath "$app/Rawline.exe" -ArgumentList "--ui-tour=$shots" -PassThru -RedirectStandardError $tourLog
-          if (-not $process.WaitForExit(900000)) { $process.Kill(); throw "The interface tour did not finish" }
-          if ($process.ExitCode -ne 0) {
-            Get-Content $tourLog -Tail 25
-            throw "The interface tour failed with exit code $($process.ExitCode)"
-          }
-          $count = (Get-ChildItem $shots -Filter *.png).Count
-          if ($count -lt 30) { throw "The interface tour saved only $count screens" }
-      - name: Upload the interface tour
-        if: ${{ !inputs.skip_ui_tests && matrix.dest_suffix == 'windows-amd64' && always() }}
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: Rawline-ui-tour
-          path: ${{ runner.temp }}/ui-tour
-          if-no-files-found: ignore
       - name: Test packaged Linux core startup
         if: contains(matrix.platform, 'ubuntu') && matrix.qt_version == '6.2.0'
         env:
@@ -582,35 +582,89 @@ jobs:
       - name: Tar files
         shell: bash
         run: tar czf artifacts.tgz ./deployment
+      - name: Record compiled version and archive checksum
+        run: python3 script/desktop_build_receipt.py write
+      - name: Upload small recovery receipt
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: Desktop-receipt-${{ github.sha }}-${{ matrix.dest_suffix }}
+          path: desktop-build-receipt.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
       - name: Uploading Artifact
         uses: actions/upload-artifact@v7.0.1
         with:
           name: Rawline-${{ github.sha }}-${{ matrix.dest_suffix }}
-          path: artifacts.tgz
+          path: |
+            artifacts.tgz
+            desktop-build-receipt.json
           compression-level: 0
+          overwrite: true
+          retention-days: 14
+  ui-tour:
+    name: Verify Windows interface tour
+    needs: [plan, build-cpp, verify-cpp, verify-pack, verify-desktop]
+    if: >-
+      always() && !cancelled() && needs.plan.result == 'success' &&
+      !inputs.skip_ui_tests && inputs.pack_run_id == '' &&
+      (needs.build-cpp.result == 'success' || needs.verify-desktop.result == 'success')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          digest-mismatch: warn
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.desktop_run_id || inputs.cpp_run_id || github.run_id }}
+          name: Rawline-${{ needs.verify-desktop.outputs.desktop_sha || needs.verify-cpp.outputs.cpp_sha || github.sha }}-windows-amd64
+          path: ui-artifact
+      - name: Photograph the completed Windows package
+        shell: pwsh
+        run: |
+          tar xzf ui-artifact/artifacts.tgz
+          $app = "$env:RUNNER_TEMP/ui-tour-app"
+          Copy-Item -Recurse deployment/windows-amd64 $app
+          $shots = "$env:RUNNER_TEMP/ui-tour"
+          $env:QT_FORCE_STDERR_LOGGING = '1'
+          $tourLog = "$env:RUNNER_TEMP/ui-tour-stderr.txt"
+          $process = Start-Process -FilePath "$app/Rawline.exe" -ArgumentList "--ui-tour=$shots" -PassThru -RedirectStandardError $tourLog
+          if (-not $process.WaitForExit(900000)) { $process.Kill(); throw 'The interface tour did not finish' }
+          if ($process.ExitCode -ne 0) {
+            Get-Content $tourLog -Tail 25
+            throw "The interface tour failed with exit code $($process.ExitCode)"
+          }
+          $count = (Get-ChildItem $shots -Filter *.png).Count
+          if ($count -lt 30) { throw "The interface tour saved only $count screens" }
+      - name: Upload interface tour and diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: Rawline-ui-tour
+          path: |
+            ${{ runner.temp }}/ui-tour
+            ${{ runner.temp }}/ui-tour-stderr.txt
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
   pack:
     name: Pack ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     needs:
+      - plan
       - build-cpp
       - verify-cpp
       - verify-pack
-    if: always() && (needs.build-cpp.result == 'success' || needs.verify-pack.result == 'success') && (needs.verify-cpp.result == 'success' || needs.verify-cpp.result == 'skipped')
+      - verify-desktop
+    if: always() && !cancelled() && needs.plan.result == 'success' && (needs.build-cpp.result == 'success' || needs.verify-pack.result == 'success' || needs.verify-desktop.result == 'success') && (needs.verify-cpp.result == 'success' || needs.verify-cpp.result == 'skipped')
     permissions:
       contents: read
       actions: read
     strategy:
-      matrix:
-        include: >-
-          ${{ fromJSON(inputs.pack_run_id != '' &&
-          '[{"target":"macos","runner":"ubuntu-latest","artifacts":"darwin*"},{"target":"debug","runner":"ubuntu-latest","artifacts":"*"}]' ||
-          '[
-          {"target":"windows","runner":"windows-latest","artifacts":"windows*"},
-          {"target":"linux-amd64","runner":"ubuntu-latest","artifacts":"linux-amd64*","tools":"rpm"},
-          {"target":"linux-arm64","runner":"ubuntu-latest","artifacts":"linux-arm64*","tools":"rpm"},
-          {"target":"macos","runner":"ubuntu-latest","artifacts":"darwin*"},
-          {"target":"debug","runner":"ubuntu-latest","artifacts":"*"}
-          ]') }}
+      matrix: ${{ fromJSON(needs.plan.outputs.pack_matrix) }}
       fail-fast: false
     steps:
       - name: Checking out sources
@@ -621,7 +675,16 @@ jobs:
           digest-mismatch: warn  # upload v7 zips fail the v8 digest check since 2026-11-25; content is fine
           pattern: Rawline-${{ github.sha }}-${{ matrix.artifacts }}
           path: download-artifact
-        if: inputs.cpp_run_id == '' && inputs.pack_run_id == ''
+        if: inputs.cpp_run_id == '' && inputs.pack_run_id == '' && inputs.desktop_run_id == ''
+      - name: Download verified desktop builds for packaging recovery
+        if: inputs.desktop_run_id != ''
+        uses: actions/download-artifact@v8.0.1
+        with:
+          digest-mismatch: warn
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.desktop_run_id }}
+          pattern: Rawline-${{ needs.verify-desktop.outputs.desktop_sha }}-${{ matrix.artifacts }}
+          path: download-artifact
       - name: Download verified ARM binary into its artifact directory
         if: (inputs.cpp_run_id != '' || inputs.pack_run_id != '') && (matrix.target == 'macos' || matrix.target == 'debug')
         uses: actions/download-artifact@v8.0.1
@@ -644,8 +707,15 @@ jobs:
         if: matrix.tools
         run: sudo apt install ${{ matrix.tools }}
       - name: Pack
+        env:
+          BUILD_SHA: ${{ needs.verify-desktop.outputs.desktop_sha || github.sha }}
+          BUILD_VERSION: ${{ inputs.tag }}
         shell: bash
-        run: bash ./script/pack_release.sh ${{ matrix.target }} "${{ github.event.inputs.tag }}"
+        run: |
+          if [ -n "${{ inputs.desktop_run_id }}" ]; then
+            python3 script/desktop_build_receipt.py verify-downloads download-artifact --sha "$BUILD_SHA" --version "$BUILD_VERSION"
+          fi
+          bash ./script/pack_release.sh ${{ matrix.target }} "$BUILD_VERSION"
       - name: Uploading Artifact
         if: matrix.target != 'debug'
         uses: actions/upload-artifact@v7.0.1
@@ -654,6 +724,8 @@ jobs:
           path: deployment/Rawline-*
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
+          retention-days: 14
       - name: Uploading Debug Artifact
         if: matrix.target == 'debug'
         uses: actions/upload-artifact@v7.0.1
@@ -662,11 +734,13 @@ jobs:
           path: deployment/debug-symbols.zip
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
+          retention-days: 14
   pack-arch:
     name: Pack and verify Arch Linux x86_64
     runs-on: ubuntu-latest
-    needs: [pack, verify-pack]
-    if: always() && needs.pack.result == 'success'
+    needs: [plan, pack, verify-pack]
+    if: always() && !cancelled() && needs.plan.outputs.scope == 'full' && needs.pack.result == 'success'
     container: archlinux:base-devel
     permissions:
       contents: read
@@ -723,8 +797,8 @@ jobs:
   test-windows-upgrade:
     name: Verify portable Windows upgrade
     runs-on: windows-latest
-    needs: [pack, verify-pack]
-    if: always() && needs.pack.result == 'success' && github.event.inputs.tag != '1.0-beta.1'
+    needs: [plan, pack, verify-pack]
+    if: always() && !cancelled() && needs.plan.outputs.scope == 'full' && needs.pack.result == 'success' && github.event.inputs.tag != '1.0-beta.1'
     permissions:
       contents: read
       actions: read
@@ -749,11 +823,13 @@ jobs:
     name: Publish Release
     runs-on: ubuntu-latest
     needs:
+      - plan
       - pack
+      - ui-tour
       - test-windows-upgrade
       - pack-arch
       - verify-pack
-    if: always() && needs.pack.result == 'success' && needs.pack-arch.result == 'success' && (needs.test-windows-upgrade.result == 'success' || needs.test-windows-upgrade.result == 'skipped')
+    if: always() && !cancelled() && needs.plan.outputs.scope == 'full' && needs.pack.result == 'success' && needs.pack-arch.result == 'success' && (needs.ui-tour.result == 'success' || needs.ui-tour.result == 'skipped') && (needs.test-windows-upgrade.result == 'success' || needs.test-windows-upgrade.result == 'skipped')
     permissions:
       contents: write
       actions: write
