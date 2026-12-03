@@ -150,8 +150,17 @@ completed full run -> verify-desktop -> packages + UI tour -> existing release c
 - Первый прогон выявил раскладку одиночного артефакта `download-artifact v8`;
   упаковщик и проверка метаданных теперь поддерживают её. Локально прошли
   53 теста и `actionlint 1.7.12`.
-- Полная матрица и `desktop_run_id` требуют отдельной облачной проверки.
-  Изменения остаются в feature-ветке; релиз не опубликован.
+- [Полный прогон 47168563653](https://github.com/patchedronin/RawlineDesktop-Bratiki/actions/runs/47168563653)
+  на `024749e8` успешен за 48:31: все 11 desktop-целей, упаковка, Arch,
+  UI tour и обновление/удаление Windows. Go-набор повторно использован через
+  `common_run_id=47150016773`; `verify-common` прошёл за 10 секунд.
+- На Ubuntu 22.04 потребовался явный выбор Python 3.12 перед транспортами:
+  системный Python 3.10 не содержит `hashlib.file_digest`. Исправление проверено
+  на всех трёх затронутых Linux-целях.
+- `desktop_run_id=47168563653` проверяется отдельным прогоном
+  [47178144545](https://github.com/patchedronin/RawlineDesktop-Bratiki/actions/runs/47178144545).
+  Его результат пока ожидается. Изменения остаются в feature-ветке;
+  шаги публикации релиза и продвижения stable пропущены.
 
 ## Related Decisions
 
