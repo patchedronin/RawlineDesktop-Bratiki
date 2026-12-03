@@ -52,6 +52,7 @@ jobs:
           python3 -m unittest discover -s script -p test_native_artifact_cache.py
           python3 -m unittest discover -s script -p test_verify_common_artifacts.py
           python3 -m unittest discover -s script -p test_desktop_build_receipt.py
+          python3 -m unittest discover -s script -p test_pack_release.py
       - name: Validate inputs before allocating build runners
         id: plan
         env:

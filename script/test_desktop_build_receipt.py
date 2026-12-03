@@ -25,6 +25,19 @@ class ReceiptTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 verify_downloads(root, sha, '1.2.2.3')
 
+    def test_single_download_artifact_layout_is_supported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            sha = 'b' * 40
+            archive = root / 'artifacts.tgz'
+            archive.write_bytes(b'test archive')
+            receipt = {'schema': 1, 'sourceSha': sha, 'target': 'windows-amd64',
+                       'version': '1.2.2.3', 'archiveSha256': sha256(archive)}
+            (root / 'desktop-build-receipt.json').write_text(json.dumps(receipt))
+            verify_downloads(root, sha, '1.2.2.3', ['windows-amd64'])
+            with self.assertRaises(RuntimeError):
+                verify_downloads(root, sha, '1.2.2.3', ['windows-arm64'])
+
 
 if __name__ == '__main__':
     unittest.main()

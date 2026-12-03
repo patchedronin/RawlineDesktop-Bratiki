@@ -16,7 +16,12 @@ mkdir -p "$WORK/logs" "$DEPLOY"
 untar() {
     local glob="$1"
     shift
-    find download-artifact -path "*/Rawline-*-$glob/artifacts.tgz" -not -path '*-Common-*' -print0 |
+    # download-artifact extracts a single selected artifact directly into the
+    # destination, while a multi-artifact pattern creates one subdirectory per
+    # artifact. Support both layouts so a Windows-only run can be repacked.
+    find download-artifact -type f -name artifacts.tgz \
+        -not -path '*-Common-*' \
+        \( -path "download-artifact/artifacts.tgz" -o -path "*/Rawline-*-$glob/artifacts.tgz" \) -print0 |
         xargs -0 -r -I{} -P "$JOBS" tar xzf {} "$@"
 }
 

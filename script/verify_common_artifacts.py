@@ -31,7 +31,8 @@ CI_ONLY_FILES = {".github/workflows/build.yml", ".github/workflows/publish-verif
                  "script/verify_common_artifacts.py", "script/test_verify_common_artifacts.py", "script/release_notes.py"}
 DESKTOP_SUFFIXES = (*CPP_REUSE_SUFFIXES, "darwin-arm64")
 PACKAGING_ONLY_FILES = CI_ONLY_FILES | {
-    "script/pack_release.sh", "script/pack_debian.sh", "script/pack_rpm.sh", "script/prepare_arch_release.py",
+    "script/pack_release.sh", "script/desktop_build_receipt.py", "script/pack_debian.sh",
+    "script/pack_rpm.sh", "script/prepare_arch_release.py",
     "script/test_arch_package.sh", "script/test_windows_upgrade.ps1", "script/test_windows_installer.ps1",
     "script/windows_installer.iss", "script/test_ci_plan.py", "script/test_build_workflow.py",
     "docs/BUILD_PIPELINE.md", "docs/architecture/adr-0001-resumable-ci.md", "README.md",
