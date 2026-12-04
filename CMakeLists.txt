@@ -419,6 +419,7 @@ set(PROJECT_SOURCES
         src/ui/profile/edit_wdttplus.cpp
         include/ui/profile/edit_wdttplus.h
         src/configs/sub/qwdtt_import_test.cpp
+        src/configs/sub/mrtt_v11_test.cpp
         src/global/core_startup_test.cpp
         src/configs/DnsRules.cpp
         include/configs/DnsRules.h

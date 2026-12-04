@@ -9,6 +9,11 @@ class mrtt : public extracore {
 public:
     static constexpr int WorkersPerGroup = 9, GroupsPerHash = 3, MaxHashes = 6, MaxWorkers = 126, MinJitsiWorkers = 3, MaxJitsiWorkers = 16;
     mrtt();
+    // Missing in stored profiles means the legacy Rust/CSQTT protocol.
+    QString protocolVersion = "1.0";
+    QJsonObject serverAccess;
+    QJsonObject turnBinding;
+    QString diagKey;
     QString password;
     // vk, max or jitsi. A link carries vk or jitsi; MAX is private data of this client.
     QString transportMode = "vk";
@@ -51,7 +56,7 @@ public:
     QString Prepare();
     BuildResult Build() override;
     bool SupportsCredentialStrip() const override { return true; }
-    void StripCredentials() override { password.clear(); hashes.clear(); vkAccessToken.clear(); }
+    void StripCredentials() override { password.clear(); hashes.clear(); vkAccessToken.clear(); serverAccess = {}; turnBinding = {}; diagKey.clear(); }
 private:
     QString bridgeAuth;
 };

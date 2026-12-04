@@ -36,34 +36,39 @@ import (
 // (TunnelManager.startTunnel): non-secret flags in argv, the password and device in the environment,
 // the VK or MAX token in the first stdin line. The packets arrive here instead of a VpnService.
 type mrttConfig struct {
-	Peer          string   `json:"peer"`
-	Password      string   `json:"password"`
-	DeviceID      string   `json:"device_id"`
-	DeviceName    string   `json:"device_name"`
-	Transport     string   `json:"transport"`
-	Hashes        []string `json:"hashes"`
-	HashMode      string   `json:"vk_hash_mode"`
-	VKAccessToken string   `json:"vk_access_token"`
-	MaxGroup      string   `json:"max_group"`
-	MaxToken      string   `json:"max_token"`
-	JitsiRoom     string   `json:"jitsi_room"`
-	Workers       int      `json:"workers"`
-	VKAuthMode    string   `json:"vk_auth_mode"`
-	CaptchaMode   string   `json:"captcha_mode"`
-	Fingerprint   string   `json:"fingerprint"`
-	ClientIDs     string   `json:"client_ids"`
-	Obfs          string   `json:"obfs"`
-	TurnTransport string   `json:"turn_transport"`
-	SRTPMode      string   `json:"srtp_mode"`
-	CustomTurnIPs string   `json:"custom_turn_ips"`
-	MTU           int      `json:"mtu"`
-	Listen        string   `json:"listen"`
-	SOCKS         string   `json:"socks"`
-	SOCKSUser     string   `json:"socks_user"`
-	SOCKSPass     string   `json:"socks_pass"`
-	Diagnostics   bool     `json:"diagnostics"`
-	ProbeOnly     bool     `json:"probe_only"`
-	Interactive   bool     `json:"interactive_captcha"`
+	Version       string          `json:"mrtt_version"`
+	ServerAccess  json.RawMessage `json:"server_access"`
+	TurnBinding   json.RawMessage `json:"turn_binding"`
+	DiagKey       string          `json:"diag_key"`
+	DNSResolvers  []string        `json:"dns_resolvers"`
+	Peer          string          `json:"peer"`
+	Password      string          `json:"password"`
+	DeviceID      string          `json:"device_id"`
+	DeviceName    string          `json:"device_name"`
+	Transport     string          `json:"transport"`
+	Hashes        []string        `json:"hashes"`
+	HashMode      string          `json:"vk_hash_mode"`
+	VKAccessToken string          `json:"vk_access_token"`
+	MaxGroup      string          `json:"max_group"`
+	MaxToken      string          `json:"max_token"`
+	JitsiRoom     string          `json:"jitsi_room"`
+	Workers       int             `json:"workers"`
+	VKAuthMode    string          `json:"vk_auth_mode"`
+	CaptchaMode   string          `json:"captcha_mode"`
+	Fingerprint   string          `json:"fingerprint"`
+	ClientIDs     string          `json:"client_ids"`
+	Obfs          string          `json:"obfs"`
+	TurnTransport string          `json:"turn_transport"`
+	SRTPMode      string          `json:"srtp_mode"`
+	CustomTurnIPs string          `json:"custom_turn_ips"`
+	MTU           int             `json:"mtu"`
+	Listen        string          `json:"listen"`
+	SOCKS         string          `json:"socks"`
+	SOCKSUser     string          `json:"socks_user"`
+	SOCKSPass     string          `json:"socks_pass"`
+	Diagnostics   bool            `json:"diagnostics"`
+	ProbeOnly     bool            `json:"probe_only"`
+	Interactive   bool            `json:"interactive_captcha"`
 }
 
 const (
@@ -99,6 +104,15 @@ func readMRTTConfig(path string) (*mrttConfig, error) {
 	}
 	if c.Password == "" || len(c.Password) > 128 || strings.ContainsAny(c.Password, "|\r\n ") || strings.ContainsAny(c.DeviceID+c.DeviceName, "|\r\n") {
 		return nil, errors.New("invalid MRTT credentials")
+	}
+	if c.Version == "1.1" {
+		if err := validateMRTTV11(&c); err != nil {
+			return nil, err
+		}
+		return &c, nil
+	}
+	if c.Version != "" && c.Version != "1.0" {
+		return nil, errors.New("unknown MRTT protocol version")
 	}
 	switch c.Transport {
 	case "vk":
@@ -321,6 +335,9 @@ func runMRTTBridge(path string) error {
 	c, err := readMRTTConfig(path)
 	if err != nil {
 		return err
+	}
+	if c.Version == "1.1" {
+		return runMRTTV11Bridge(c)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()

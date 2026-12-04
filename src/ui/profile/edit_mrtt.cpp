@@ -27,6 +27,14 @@ EditMRTT::EditMRTT(QWidget *parent) : QWidget(parent) {
     password = new QLineEdit(this);
     password->setEchoMode(QLineEdit::Normal);
     form->addRow(tr("Password"), password);
+    protocol = new QComboBox(this);
+    protocol->setObjectName("mrttProtocolVersion");
+    protocol->addItem(QStringLiteral("MRTT 1.0"), "1.0");
+    protocol->addItem(QStringLiteral("MRTT 1.1"), "1.1");
+    form->addRow(QStringLiteral("Версия сервера"), protocol);
+    serverBindingNote = new QLabel(QStringLiteral("Аккаунт транспорта привязан на сервере. Параметры доступа и MDTT берутся из импортированной ссылки MRTT 1.1."), this);
+    serverBindingNote->setWordWrap(true);
+    form->addRow(serverBindingNote);
     mode = new QComboBox(this);
     mode->setObjectName("mrttMode");
     mode->addItem("VK", "vk"); mode->addItem("MAX", "max"); mode->addItem("Jitsi", "jitsi");
@@ -133,6 +141,7 @@ EditMRTT::EditMRTT(QWidget *parent) : QWidget(parent) {
         if (mode->currentData() == "max" && !ConfirmMaxRisk(this)) mode->setCurrentIndex(0);
     });
     connect(mode, &QComboBox::currentIndexChanged, this, [this] { updateMode(); });
+    connect(protocol, &QComboBox::currentIndexChanged, this, [this] { updateMode(); });
     updateMode();
     updateSource();
     auto *accountTask = new RelayTask(this);
@@ -160,19 +169,34 @@ void EditMRTT::showVk(QWidget *field, bool visible) {
 
 // The settings of each transport, as the original shows only the ones of the chosen one.
 void EditMRTT::updateMode() {
+    const bool modern = protocol->currentData() == "1.1";
+    serverBindingNote->setVisible(modern);
+    qobject_cast<QStandardItemModel *>(mode->model())->item(2)->setEnabled(!modern);
+    if (modern && mode->currentData() == "jitsi") mode->setCurrentIndex(0);
     const auto chosen = mode->currentData().toString();
-    showVk(maxGroup, chosen == "max");
+    showVk(maxGroup, !modern && chosen == "max");
     showVk(jitsiRoom, chosen == "jitsi");
     showVk(jitsiWorkers, chosen == "jitsi");
     // UDP or TCP picks the way to TURN; Jitsi goes through the room without TURN.
     showVk(transport, chosen != "jitsi");
-    showVk(customTurnIps, chosen != "jitsi");
-    for (auto *field : {static_cast<QWidget *>(hashSource), static_cast<QWidget *>(authorization), static_cast<QWidget *>(captcha), static_cast<QWidget *>(clientIds)}) showVk(field, chosen == "vk");
+    showVk(customTurnIps, !modern && chosen != "jitsi");
+    showVk(fingerprint, !modern);
+    for (auto *field : {static_cast<QWidget *>(hashSource), static_cast<QWidget *>(authorization), static_cast<QWidget *>(captcha), static_cast<QWidget *>(clientIds)}) showVk(field, !modern && chosen == "vk");
     showVk(workers, chosen != "jitsi");
     updateSource();
 }
 
 void EditMRTT::updateSource() {
+    if (protocol->currentData() == "1.1") {
+        stopHashCheck();
+        for (auto *row : hashRows) showVk(row, false);
+        showVk(autoHashCount, false);
+        showVk(token, false);
+        checkHashes->setVisible(false);
+        if (auto *pick = findChild<QPushButton *>("relayPickHashes")) pick->setVisible(false);
+        updateWorkers();
+        return;
+    }
     const bool vk = mode->currentData() == "vk";
     const bool automatic = !vk || hashSource->currentData() != "manual";
     stopHashCheck();
@@ -260,6 +284,7 @@ void EditMRTT::onStart(std::shared_ptr<Configs::Profile> profile) {
     auto *o = dynamic_cast<Configs::mrtt *>(ent->outbound.get());
     if (!o) return;
     password->setText(o->password);
+    protocol->setCurrentIndex(qMax(0, protocol->findData(o->protocolVersion)));
     mode->setCurrentIndex(qMax(0, mode->findData(o->transportMode)));
     maxGroup->setText(o->maxGroup);
     jitsiRoom->setText(o->jitsiRoom.isEmpty() ? QString() : "https://" + o->jitsiRoom);
@@ -293,6 +318,17 @@ bool EditMRTT::onEnd() {
     const int p = get_edit_text_serverPort().toInt(&portOK);
     if (!portOK || p < 1 || p > 65535) return invalid(tr("Server port must be between 1 and 65535."));
     if (!Configs::mrtt::ValidPassword(password->text())) return invalid(QStringLiteral("Пароль: без пробелов и «|», не длиннее 128 байт."));
+    if (protocol->currentData() == "1.1") {
+        if (o->serverAccess.isEmpty() && o->turnBinding.isEmpty()) return invalid(QStringLiteral("Импортируйте ссылку MRTT 1.1 с серверной привязкой аккаунта."));
+        o->protocolVersion = "1.1";
+        o->password = password->text();
+        o->transportMode = mode->currentData().toString();
+        o->workers = workers->currentData().toInt();
+        o->turnTransport = transport->currentData().toString();
+        o->srtpMode = srtp->currentData().toString();
+        o->mtu = mtu->currentData().toInt();
+        return true;
+    }
     const auto chosenRoom = jitsiRoom->text().trimmed().isEmpty() ? QString() : Configs::mrtt::ParseJitsiRoom(jitsiRoom->text());
     if (mode->currentData() == "jitsi" && chosenRoom.isEmpty()) return invalid(QStringLiteral("Вставьте ссылку на комнату Jitsi."));
     if (!jitsiRoom->text().trimmed().isEmpty() && chosenRoom.isEmpty()) return invalid(QStringLiteral("Неверная ссылка на комнату Jitsi."));
@@ -308,6 +344,7 @@ bool EditMRTT::onEnd() {
     if (!QRegularExpression("^[0-9]+(?:,[0-9]+){0,15}$").match(clientIds->text()).hasMatch())
         return invalid(QStringLiteral("ID клиентов VK — числа через запятую."));
     o->password = password->text();
+    o->protocolVersion = "1.0";
     o->transportMode = mode->currentData().toString();
     // Another room than the link's has no server seats to go by.
     if (chosenRoom != o->jitsiRoom) o->jitsiSeats = 0;
@@ -332,6 +369,14 @@ bool EditMRTT::onEnd() {
 }
 
 void EditMRTT::updateWorkers(int requested) {
+    if (protocol->currentData() == "1.1") {
+        if (requested < 0) requested = workers->currentData().toInt();
+        const QSignalBlocker blocker(workers);
+        workers->clear();
+        for (int count = 1; count <= 100; ++count) workers->addItem(QString::number(count), count);
+        workers->setCurrentIndex(qBound(1, requested, 100) - 1);
+        return;
+    }
     QStringList values;
     for (auto *field : hashes) values.append(field->text());
     const int hashCount = hashSource->currentData() == "auto" ? autoHashCount->value() : Configs::mrtt::NormalizeHashes(values).size();

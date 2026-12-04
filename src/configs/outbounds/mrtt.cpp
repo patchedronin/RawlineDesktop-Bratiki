@@ -95,11 +95,16 @@ QString mrtt::SharePayload(const QString &value, bool encrypt) {
     return QString::fromUtf8(process.readAllStandardOutput());
 }
 QString mrtt::DisplayType() {
+    if (protocolVersion == "1.1") return QStringLiteral("MRTT 1.1 (%1)").arg(transportMode.toUpper());
     return QStringLiteral("MRTT (%1)").arg(transportMode == "max" ? "MAX" : transportMode == "jitsi" ? "Jitsi" : "VK");
 }
 bool mrtt::ParseFromJson(const QJsonObject &object) {
     if (object["type"].toString() != "mrtt") return false;
     outbound::ParseFromJson(object);
+    protocolVersion = object["mrtt_version"].toString("1.0");
+    serverAccess = object["server_access"].toObject();
+    turnBinding = object["turn_binding"].toObject();
+    diagKey = object["diag_key"].toString();
     password = object["password"].toString();
     transportMode = object["transport"].toString("vk");
     hashSource = object["hash_source"].toString(hashSource);
@@ -121,7 +126,17 @@ bool mrtt::ParseFromJson(const QJsonObject &object) {
     captchaMode = object["captcha_mode"].toString("auto");
     mtu = object["mtu"].toInt(1280);
     workers = NormalizeWorkers(object["workers"].toInt(18), hashSource == "auto" ? autoHashCount : hashes.size(), hashSource != "manual" || transportMode == "max");
-    return !server.isEmpty() && server_port > 0 && server_port <= 65535
+    if (protocolVersion == "1.1") {
+        workers = qBound(1, object["workers"].toInt(9), 100);
+        return !server.isEmpty() && server_port > 0 && server_port <= 65535
+            && (transportMode == "vk" || transportMode == "max")
+            && (turnTransport == "udp" || turnTransport == "tcp_tls")
+            && (srtpMode == "auto" || srtpMode == "wrap" || srtpMode == "dtls")
+            && mtu >= 576 && mtu <= 1500
+            && QJsonDocument(serverAccess).toJson(QJsonDocument::Compact).size() <= 4096
+            && QJsonDocument(turnBinding).toJson(QJsonDocument::Compact).size() <= 8192;
+    }
+    return protocolVersion == "1.0" && !server.isEmpty() && server_port > 0 && server_port <= 65535
         && (transportMode == "vk" || transportMode == "max" || transportMode == "jitsi")
         && (hashSource == "manual" || hashSource == "auto" || hashSource == "auto_js")
         && (turnTransport == "udp" || turnTransport == "tcp_tls")
@@ -142,7 +157,7 @@ bool mrtt::ParseFromLink(const QString &link) {
     QMap<QString, QString> values;
     if (!queryValues(plain.startsWith("connect?", Qt::CaseInsensitive) ? plain.mid(8) : plain, values)) return false;
     const auto value = [&values](const QString &key) { return queryDecode(values.value(key)); };
-    if (value("v") != "2") return false;
+    if (value("v") != "2" && value("v") != "3") return false;
     const auto host = value("host");
     bool ok = false;
     const int port = value("peer").toInt(&ok);
@@ -151,6 +166,32 @@ bool mrtt::ParseFromLink(const QString &link) {
     const auto secret = value("password").trimmed();
     if (secret.contains(QRegularExpression("\\s"))) return false;
     QJsonObject object{{"type", "mrtt"}, {"tag", host}, {"server", host}, {"server_port", port}, {"password", secret}, {"hash_source", "manual"}};
+    const bool modern = value("v") == "3" || values.contains("sa") || values.contains("name") || value("protocol") == "1.1";
+    if (modern) {
+        object["mrtt_version"] = "1.1";
+        auto displayName = values.value("name");
+        displayName.replace('+', ' '); // Android uses application/x-www-form-urlencoded.
+        displayName = queryDecode(displayName);
+        object["tag"] = displayName.isEmpty() ? host : displayName.left(100);
+        object["workers"] = qBound(1, value("workers").toInt(), 100);
+        if (!values.contains("workers")) object["workers"] = 9;
+        object["mtu"] = 1280;
+        object["diag_key"] = value("dk");
+        if (values.contains("sa")) {
+            const auto document = QJsonDocument::fromJson(value("sa").toUtf8());
+            if (!document.isObject()) return false;
+            object["server_access"] = document.object();
+            const auto provider = document.object()["prov"].toString("vk");
+            object["transport"] = provider;
+        }
+        if (value("v") == "3") {
+            const auto document = QJsonDocument::fromJson(value("binding").toUtf8());
+            if (!document.isObject() || document.object().isEmpty()) return false;
+            object["turn_binding"] = document.object();
+            object["transport"] = document.object()["selected"].toString(document.object()["provider"].toString("vk"));
+        }
+        return ParseFromJson(object);
+    }
     if (values.contains("hashes")) {
         const auto parts = values["hashes"].split('+');
         if (parts.size() > MaxHashes || parts.contains(QString())) return false;
@@ -187,12 +228,26 @@ QJsonObject mrtt::ExportToJson() {
         {"workers", workers}, {"max_group", maxGroup}, {"jitsi_room", jitsiRoom}, {"jitsi_seats", jitsiSeats}, {"jitsi_workers", jitsiWorkers},
         {"turn_transport", turnTransport}, {"srtp_mode", srtpMode}, {"fingerprint", fingerprint}, {"client_ids", clientIds}, {"custom_turn_ips", customTurnIps},
         {"vk_anon_path", vkAnonPath}, {"captcha_mode", captchaMode}, {"mtu", mtu}, {"manual_hashes_override", manualRelayHashes}};
+    if (protocolVersion == "1.1") {
+        object["mrtt_version"] = protocolVersion;
+        object["server_access"] = serverAccess;
+        object["turn_binding"] = turnBinding;
+        object["diag_key"] = diagKey;
+    }
     return object;
 }
 QJsonObject mrtt::ExportIdentity() { auto object = ExportToJson(); object.remove("tag"); object.remove("hashes"); object.remove("workers"); object.remove("manual_hashes_override"); return object; }
 // formatMrttLink of the original.
 QString mrtt::ExportToLink() {
     const auto encode = [](const QString &value) { return QString::fromLatin1(QUrl::toPercentEncoding(value)); };
+    if (protocolVersion == "1.1") {
+        QStringList query{"v=" + QString(turnBinding.isEmpty() ? "2" : "3"), "protocol=1.1", "name=" + encode(name), "host=" + encode(server),
+            "peer=" + QString::number(server_port), "password=" + encode(password), "workers=" + QString::number(workers)};
+        if (!serverAccess.isEmpty()) query << "sa=" + encode(QString::fromUtf8(QJsonDocument(serverAccess).toJson(QJsonDocument::Compact)));
+        if (!turnBinding.isEmpty()) query << "binding=" + encode(QString::fromUtf8(QJsonDocument(turnBinding).toJson(QJsonDocument::Compact)));
+        if (!diagKey.isEmpty()) query << "dk=" + encode(diagKey);
+        return SharePayload("connect?" + query.join('&'), true);
+    }
     QStringList query{"v=2", "host=" + server, "peer=" + QString::number(server_port), "password=" + encode(password)};
     if (!maxGroup.isEmpty()) query << "max=" + maxGroup;
     else if (hashSource == "manual" && !hashes.isEmpty()) query << "hashes=" + hashes.join('+');
@@ -207,6 +262,24 @@ QString mrtt::ExportToLink() {
 QString mrtt::Prepare() {
     if (server.isEmpty() || server_port < 1 || server_port > 65535) return QObject::tr("MRTT: invalid server address or port");
     if (!ValidPassword(password)) return QStringLiteral("MRTT: пароль без пробелов и «|», не длиннее 128 байт");
+    if (protocolVersion == "1.1") {
+        if (serverAccess.isEmpty() && turnBinding.isEmpty()) return QStringLiteral("MRTT 1.1: импортируйте ссылку с серверной привязкой аккаунта");
+        if (!QFileInfo(helperPath("qwdtt")).isExecutable() || !QFileInfo(helperPath("mrtt-v11-transport")).isExecutable())
+            return QStringLiteral("MRTT 1.1: новое ядро не входит в эту сборку");
+        const auto dnsDomain = serverAccess["dns"].toString();
+        if ((!dnsDomain.isEmpty() || !turnBinding.isEmpty()) && !QFileInfo(helperPath("mdtt-client")).isExecutable())
+            return QStringLiteral("MRTT 1.1: клиент MDTT не входит в эту сборку");
+        QTcpServer tcp; QUdpSocket udp;
+        if (!tcp.listen(QHostAddress::LocalHost, 0) || !udp.bind(QHostAddress::LocalHost, 0)) return QStringLiteral("MRTT 1.1: не удалось выбрать локальные порты");
+        socksAddress = "127.0.0.1"; socksPort = tcp.serverPort(); bridgeAuth = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QJsonObject config{{"backend", "mrtt"}, {"mrtt_version", "1.1"}, {"peer", endpoint(server, server_port)}, {"password", password},
+            {"transport", transportMode}, {"device_id", RelayDeviceID()}, {"workers", qBound(1, workers, 100)}, {"srtp_mode", srtpMode}, {"turn_transport", turnTransport},
+            {"mtu", mtu}, {"server_access", serverAccess}, {"turn_binding", turnBinding}, {"diag_key", diagKey},
+            {"listen", endpoint("127.0.0.1", udp.localPort())}, {"socks", endpoint(socksAddress, socksPort)}, {"socks_user", bridgeAuth}, {"socks_pass", bridgeAuth}};
+        extraCorePath = helperPath("qwdtt");
+        extraCoreConf = QString::fromUtf8(QJsonDocument(config).toJson(QJsonDocument::Compact)); extraCoreArgs = "-mrtt-config %s";
+        return {};
+    }
     if (!QFileInfo(helperPath("qwdtt")).isExecutable() || !QFileInfo(helperPath("mrtt-transport")).isExecutable()) return QStringLiteral("MRTT: клиент не входит в эту сборку");
     QTcpServer tcp; QUdpSocket udp;
     if (!tcp.listen(QHostAddress::LocalHost, 0) || !udp.bind(QHostAddress::LocalHost, 0)) return QStringLiteral("MRTT: не удалось выбрать локальные порты");

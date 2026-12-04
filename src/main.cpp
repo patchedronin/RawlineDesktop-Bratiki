@@ -68,6 +68,7 @@ void signal_handler(int signum) {
 }
 
 int TestQwdttImport();
+int TestMrttV11();
 int TestCoreStartup();
 #include "include/configs/DnsRules.h"
 
@@ -114,6 +115,7 @@ int main(int argc, char* argv[]) {
     QApplication::setQuitOnLastWindowClosed(false);
     QApplication a(argc, argv);
     if (QApplication::arguments().contains("--self-test-qwdtt-import")) return TestQwdttImport();
+    if (QApplication::arguments().contains("--self-test-mrtt-v11")) return TestMrttV11();
     if (QApplication::arguments().contains("--self-test-core-startup")) return TestCoreStartup();
     if (QApplication::arguments().contains("--self-test-dns-rules")) return Configs::TestDnsRules();
 

@@ -26,6 +26,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutexLocker>
 #include <QThread>
@@ -198,10 +199,20 @@ namespace Engine {
                 QStringList transportPaths{extraCore.path};
                 if (extraCore.args.startsWith("-csqtt-config") || extraCore.args.startsWith("-wdttplus-config") || extraCore.args.startsWith("-mrtt-config")) {
                     QString nativeName = extraCore.args.startsWith("-csqtt-config") ? "csqtt-transport" : extraCore.args.startsWith("-mrtt-config") ? "mrtt-transport" : "wdttplus-client";
+                    const bool modernMRTT = extraCore.args.startsWith("-mrtt-config") &&
+                        QJsonDocument::fromJson(extraCore.config.toUtf8()).object()["mrtt_version"] == "1.1";
+                    if (modernMRTT) nativeName = "mrtt-v11-transport";
 #ifdef Q_OS_WIN
                     nativeName += ".exe";
 #endif
                     transportPaths.append(QFileInfo(QFileInfo(extraCore.path).dir().filePath(nativeName)).canonicalFilePath());
+                    if (modernMRTT) {
+                        QString dnsName = "mdtt-client";
+#ifdef Q_OS_WIN
+                        dnsName += ".exe";
+#endif
+                        transportPaths.append(QFileInfo(QFileInfo(extraCore.path).dir().filePath(dnsName)).canonicalFilePath());
+                    }
                 }
                 for (const auto &transportPath : transportPaths) {
                     if (transportPath.isEmpty() || !Sys::KillSwitch::instance()->permitExtraCore(transportPath)) {

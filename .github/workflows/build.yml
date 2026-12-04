@@ -7,7 +7,7 @@ on:
       tag:
         description: "Release Tag and version"
         required: true
-        default: "1.2.2.3"
+        default: "1.2.2.4"
       build_scope:
         description: "Windows x64 for iteration; full for all platforms and publication"
         type: choice
@@ -444,6 +444,16 @@ jobs:
         with:
           component: mrtt
           arch: ${{ matrix.target }}
+      - name: Select Go for MRTT 1.1 Windows integration
+        if: matrix.dest_suffix == 'windows-amd64'
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version: '1.27.2'
+          cache-dependency-path: qwdtt/go.sum
+      - name: Build MRTT 1.1 and MDTT alongside the legacy transport
+        if: matrix.dest_suffix == 'windows-amd64'
+        shell: bash
+        run: bash script/build_mrtt_v11.sh
       - name: Build SlipStream client
         if: runner.os != 'Windows' || matrix.target != 'x86'
         uses: ./.github/actions/cached-native
@@ -562,6 +572,14 @@ jobs:
         run: |
           $process = Start-Process -FilePath "$env:DEST/Rawline.exe" -ArgumentList '--self-test-core-startup' -Wait -PassThru -WindowStyle Hidden
           if ($process.ExitCode -ne 0) { throw "Packaged core startup failed: $($process.ExitCode)" }
+      - name: Test MRTT 1.1 links and packaged transport integration
+        if: matrix.dest_suffix == 'windows-amd64'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $process = Start-Process -FilePath "$env:DEST/Rawline.exe" -ArgumentList '--self-test-mrtt-v11' -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw "MRTT 1.1 import and bridge test failed: $($process.ExitCode)" }
       - name: Test packaged Linux core startup
         if: contains(matrix.platform, 'ubuntu') && matrix.qt_version == '6.2.0'
         env:

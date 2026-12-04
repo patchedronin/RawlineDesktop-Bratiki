@@ -24,6 +24,8 @@ private:
     std::shared_ptr<Configs::Profile> ent;
     QFormLayout *form;
     QLineEdit *password;
+    QComboBox *protocol;
+    QLabel *serverBindingNote;
     QComboBox *hashSource;
     QSpinBox *autoHashCount;
     std::array<QLineEdit *, 6> hashes;
