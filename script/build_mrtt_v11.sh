@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+test "$(go env GOVERSION)" = go1.27.2 || { echo 'MRTT 1.1 requires the pinned Go 1.27.2 toolchain' >&2; exit 1; }
 revision=983268482f19d00dab0c147cff423fb8edf8f161
 python3 script/fetch_pinned_source.py https://github.com/ttrroyy/MRTT.git "$revision" mrtt-v11-source
 python3 script/prepare_mrtt_v11.py mrtt-v11-source

@@ -21,6 +21,10 @@ on:
         description: "Build artifacts without the UI self-test"
         type: boolean
         default: false
+      capture_ui_tour:
+        description: "Photograph all Windows screens during an iteration (always included in full builds)"
+        type: boolean
+        default: false
       mrtt_validation_only:
         description: "Only MRTT 1.1 isolated TURN/MDTT protocol validation"
         type: boolean
@@ -480,16 +484,12 @@ jobs:
         with:
           component: mrtt
           arch: ${{ matrix.target }}
-      - name: Select Go for MRTT 1.1 Windows integration
-        if: matrix.dest_suffix == 'windows-amd64'
-        uses: actions/setup-go@v7.0.0
-        with:
-          go-version: '1.27.2'
-          cache-dependency-path: qwdtt/go.sum
       - name: Build MRTT 1.1 and MDTT alongside the legacy transport
         if: matrix.dest_suffix == 'windows-amd64'
-        shell: bash
-        run: bash script/build_mrtt_v11.sh
+        uses: ./.github/actions/cached-native
+        with:
+          component: mrtt_v11
+          arch: ${{ matrix.target }}
       - name: Build SlipStream client
         if: runner.os != 'Windows' || matrix.target != 'x86'
         uses: ./.github/actions/cached-native
@@ -602,6 +602,23 @@ jobs:
           ninja
           cd ..
           ./script/deploy_macos.sh
+      - name: Save compiled package before runtime checks
+        shell: bash
+        run: tar czf artifacts.tgz ./deployment
+      - name: Record compiled version and archive checksum
+        run: python3 script/desktop_build_receipt.py write
+      - name: Preserve Windows build if a later check fails
+        if: matrix.dest_suffix == 'windows-amd64'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: Compiled-${{ github.sha }}-${{ matrix.dest_suffix }}
+          path: |
+            artifacts.tgz
+            desktop-build-receipt.json
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
       - name: Test packaged Windows core startup
         if: contains(matrix.platform, 'windows')
         shell: pwsh
@@ -613,7 +630,7 @@ jobs:
         timeout-minutes: 3
         shell: pwsh
         env:
-          QT_QPA_PLATFORM: offscreen
+          QT_QPA_PLATFORM: windows
           QT_FORCE_STDERR_LOGGING: '1'
         run: |
           $stdout = "$env:RUNNER_TEMP/mrtt-v11-self-test.stdout.txt"
@@ -663,11 +680,6 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: '"$DEST/Rawline.app/Contents/MacOS/Rawline" --self-test-core-startup'
       # ========================================================================================================= Deployments
-      - name: Tar files
-        shell: bash
-        run: tar czf artifacts.tgz ./deployment
-      - name: Record compiled version and archive checksum
-        run: python3 script/desktop_build_receipt.py write
       - name: Upload small recovery receipt
         uses: actions/upload-artifact@v7.0.1
         with:
@@ -691,7 +703,7 @@ jobs:
     needs: [plan, build-cpp, verify-cpp, verify-pack, verify-desktop]
     if: >-
       always() && !cancelled() && needs.plan.result == 'success' &&
-      !inputs.skip_ui_tests && inputs.pack_run_id == '' &&
+      !inputs.skip_ui_tests && (needs.plan.outputs.scope == 'full' || inputs.capture_ui_tour) && inputs.pack_run_id == '' &&
       (needs.build-cpp.result == 'success' || needs.verify-desktop.result == 'success')
     runs-on: windows-latest
     timeout-minutes: 20

@@ -2,7 +2,7 @@ name: Build or reuse a pinned native transport
 description: Save each completed transport before the next compiler or GUI step can fail
 inputs:
   component:
-    description: csqtt, mrtt, slipstream, or aivpn
+    description: csqtt, mrtt, mrtt_v11, slipstream, or aivpn
     required: true
   arch:
     description: Target architecture used by the existing build scripts
@@ -24,14 +24,35 @@ runs:
         path: .ci-native/${{ inputs.component }}
         key: ${{ steps.identity.outputs.key }}
     - name: Verify and stage cached transport
-      if: steps.cache.outputs.cache-hit == 'true'
+      id: verify
       shell: bash
       env:
         NATIVE_COMPONENT: ${{ inputs.component }}
         NATIVE_ARCH: ${{ inputs.arch }}
-      run: python3 script/native_artifact_cache.py restore
+      run: python3 script/native_artifact_cache.py restore --optional
+    - name: Restore legacy transport cache for migration
+      if: steps.verify.outputs.reused != 'true' && inputs.component != 'mrtt_v11'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: .ci-native/${{ inputs.component }}
+        key: legacy-migration-${{ steps.identity.outputs.key }}
+        restore-keys: native-v1-${{ runner.os }}-${{ inputs.arch }}-${{ inputs.component }}-
+    - name: Verify legacy provenance before reuse
+      id: legacy
+      if: steps.verify.outputs.reused != 'true' && inputs.component != 'mrtt_v11'
+      shell: bash
+      env:
+        NATIVE_COMPONENT: ${{ inputs.component }}
+        NATIVE_ARCH: ${{ inputs.arch }}
+      run: python3 script/native_artifact_cache.py restore --optional
+    - name: Select pinned Go for MRTT 1.1 on a cache miss
+      if: inputs.component == 'mrtt_v11' && steps.verify.outputs.reused != 'true'
+      uses: actions/setup-go@v7.0.0
+      with:
+        go-version: '1.27.2'
+        cache-dependency-path: qwdtt/go.sum
     - name: Compile pinned native transport
-      if: steps.cache.outputs.cache-hit != 'true'
+      if: steps.verify.outputs.reused != 'true' && steps.legacy.outputs.reused != 'true'
       shell: bash
       env:
         NATIVE_COMPONENT: ${{ inputs.component }}
