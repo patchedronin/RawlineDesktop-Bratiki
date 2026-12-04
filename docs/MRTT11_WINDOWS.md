@@ -49,4 +49,24 @@ Windows-прогон `build.yml`, `build_scope=windows-amd64`, `tag=1.2.2.4`,
 процесса. Контролируемый TURN-стенд проверяет совместимость протокола, но
 не заменяет проверку VK-аккаунта и нужной SIM под ограничениями.
 
+## Проверенный пакет 04.12.2026
+
+[Прогон 47303043652](https://github.com/patchedronin/RawlineDesktop-Bratiki/actions/runs/47303043652)
+на `d932eaddc93988c17a47f45c508b7b5bfa6c32a8` завершён успешно за 14:20.
+Упакованы оба поколения MRTT и MDTT. Запуск ядра и девять проверок
+импорта/серийного сохранения/подготовки bridge прошли в CI и повторно
+из скачанного ZIP на Windows владельца. Для Windows-тестов нужен
+`QT_QPA_PLATFORM=windows`: `offscreen` зависает до входа в self-test.
+
+Артефакт `Pack-d932eaddc93988c17a47f45c508b7b5bfa6c32a8-windows-amd64`
+содержит `Rawline-1.2.2.4-windows64.zip` (231 239 138 байт), SHA-256:
+`cd42a15fc01326005bd1b63830c16aa3aa6a066728bc60d78afec869f42820b8`.
+Локальный пакет: `local/releases/rawline-1.2.2.4-windows64/` относительно
+корня проекта `bratik.loc.cc`. Подробности в
+[отчёте](../../../docs/reports/2026-12-04-rawline-mrtt-v11.md).
+
+В изолированном Linux TURN/MDTT-прогоне `47287694609` проверены DTLS и WRAP:
+по 1 МиБ в обе стороны с совпавшим SHA-256, TLS pin, SOCKS-авторизация и STOP.
+Работа реального VK, конкретной SIM и Windows kill switch ещё не подтверждена.
+
 [Архитектурное решение](architecture/adr-0002-mrtt-v11-transport.md).
