@@ -10,15 +10,24 @@
 
 int TestMrttV11() {
     qInstallMessageHandler(nullptr);
+    SetUserLogSink([](const QString &message) { qWarning().noquote() << message; });
+    const auto restoreLogger = qScopeGuard([] { SetUserLogSink(nullptr); });
+    qInfo() << "MRTT 1.1 self-test: creating isolated database";
     QTemporaryDir fixture;
     if (!fixture.isValid()) return 1;
+    Configs::SetBasePath(fixture.path());
     auto *previous = Configs::dataManager;
     Configs::initDB(fixture.filePath("rawline.db").toStdString());
     const auto restore = qScopeGuard([&] { delete Configs::dataManager; Configs::dataManager = previous; });
+    qInfo() << "MRTT 1.1 self-test: database initialized";
     int failures = 0;
-    const auto check = [&](bool value, const char *message) { if (!value) { qCritical() << message; ++failures; } };
+    const auto check = [&](bool value, const char *message) {
+        if (value) qInfo() << "PASS:" << message;
+        else { qCritical() << "FAIL:" << message; ++failures; }
+    };
     const auto encode = [](const QString &value) { return QString::fromLatin1(QUrl::toPercentEncoding(value)); };
     const QJsonObject access{{"pin", "sha256/" + QString::fromLatin1(QByteArray(32, 'x').toBase64())}, {"dns", "t.example.test"}, {"dk", "0123456789abcdef0123456789abcdef"}, {"prov", "vk"}};
+    qInfo() << "MRTT 1.1 self-test: encoding official server link";
     const auto link = Configs::mrtt::SharePayload("connect?v=2&name=Test+MRTT&host=192.0.2.1&peer=56010&password=fixture&workers=9&sa=" +
         encode(QString::fromUtf8(QJsonDocument(access).toJson(QJsonDocument::Compact))), true);
     Configs::mrtt modern, restored;

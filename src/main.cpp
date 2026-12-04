@@ -105,7 +105,11 @@ int main(int argc, char* argv[]) {
     }
 
 #ifdef Q_OS_WIN
-    Windows_SetCrashHandler(Windows_WindowStationVisible());
+    bool selfTest = false;
+    for (int i = 1; i < argc; ++i) {
+        if (QByteArray(argv[i]).startsWith("--self-test-")) selfTest = true;
+    }
+    Windows_SetCrashHandler(!selfTest && Windows_WindowStationVisible());
 #endif
 #ifdef Q_OS_LINUX
     enable_core_dumps();

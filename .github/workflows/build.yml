@@ -610,12 +610,34 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Packaged core startup failed: $($process.ExitCode)" }
       - name: Test MRTT 1.1 links and packaged transport integration
         if: matrix.dest_suffix == 'windows-amd64'
+        timeout-minutes: 3
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          QT_FORCE_STDERR_LOGGING: '1'
         run: |
-          $process = Start-Process -FilePath "$env:DEST/Rawline.exe" -ArgumentList '--self-test-mrtt-v11' -Wait -PassThru -WindowStyle Hidden
-          if ($process.ExitCode -ne 0) { throw "MRTT 1.1 import and bridge test failed: $($process.ExitCode)" }
+          $stdout = "$env:RUNNER_TEMP/mrtt-v11-self-test.stdout.txt"
+          $stderr = "$env:RUNNER_TEMP/mrtt-v11-self-test.stderr.txt"
+          $process = Start-Process -FilePath "$env:DEST/Rawline.exe" -ArgumentList '--self-test-mrtt-v11' -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            if (-not $process.WaitForExit(120000)) {
+              $process.Kill($true)
+              $process.WaitForExit()
+              throw 'MRTT 1.1 import and bridge test exceeded 120 seconds'
+            }
+            if ($process.ExitCode -ne 0) { throw "MRTT 1.1 import and bridge test failed: $($process.ExitCode)" }
+          } finally {
+            Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+          }
+      - name: Upload MRTT 1.1 self-test diagnostics
+        if: always() && matrix.dest_suffix == 'windows-amd64'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: MRTT-v11-self-test-${{ github.sha }}
+          path: ${{ runner.temp }}/mrtt-v11-self-test.*.txt
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
       - name: Test packaged Linux core startup
         if: contains(matrix.platform, 'ubuntu') && matrix.qt_version == '6.2.0'
         env:
