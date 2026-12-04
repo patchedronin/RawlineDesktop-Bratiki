@@ -5,6 +5,7 @@ python3 script/fetch_pinned_source.py https://github.com/ttrroyy/MRTT.git "$revi
 python3 script/prepare_mrtt_v11.py mrtt-v11-source
 case "$RUNNER_OS:$ARCH" in
     Windows:x64) export GOOS=windows GOARCH=amd64; extension=.exe ;;
+    Linux:x86_64) export GOOS=linux GOARCH=amd64; extension= ;;
     *) echo 'MRTT 1.1 desktop package currently targets Windows x64' >&2; exit 1 ;;
 esac
 export CGO_ENABLED=0

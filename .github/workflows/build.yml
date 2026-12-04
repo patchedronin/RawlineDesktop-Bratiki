@@ -21,6 +21,10 @@ on:
         description: "Build artifacts without the UI self-test"
         type: boolean
         default: false
+      mrtt_validation_only:
+        description: "Only MRTT 1.1 isolated TURN/MDTT protocol validation"
+        type: boolean
+        default: false
       common_run_id:
         description: "Reuse unchanged Go artifacts from a completed build; start at the GUI stage"
         required: false
@@ -35,6 +39,7 @@ on:
         required: false
 jobs:
   plan:
+    if: ${{ !inputs.mrtt_validation_only }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,6 +69,37 @@ jobs:
           CI_PACK_RUN: ${{ inputs.pack_run_id }}
           CI_DESKTOP_RUN: ${{ inputs.desktop_run_id }}
         run: python3 script/ci_plan.py
+  test-mrtt-v11:
+    if: inputs.mrtt_validation_only
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version: '1.27.2'
+          cache-dependency-path: qwdtt/go.sum
+      - name: Build the pinned client, DNS tunnel and server fixtures
+        shell: bash
+        env:
+          ARCH: x86_64
+        run: |
+          bash script/build_mrtt_v11.sh
+          mkdir -p mrtt-v11-test-bin
+          cp csqtt-artifact/mrtt-v11-transport csqtt-artifact/mdtt-client mrtt-v11-test-bin/
+          CGO_ENABLED=0 go -C qwdtt build -o "$PWD/mrtt-v11-test-bin/qwdtt" .
+          CGO_ENABLED=0 go -C mrtt-v11-source build -o "$PWD/mrtt-v11-test-bin/mrtt-server" ./server
+          CGO_ENABLED=0 go -C mrtt-v11-source/mdtt build -o "$PWD/mrtt-v11-test-bin/mdtt-server" ./cmd/server
+          CGO_ENABLED=0 go -C mrtt-v11-source/go_client build -o "$PWD/mrtt-v11-test-bin/turn-fixture" "$PWD/script/mrtt_v11_turn_fixture.go"
+      - name: Verify full desktop traffic in an isolated network namespace
+        shell: bash
+        run: |
+          sudo ip netns add mrtt-v11-fixture
+          trap 'sudo ip netns del mrtt-v11-fixture' EXIT
+          sudo ip netns exec mrtt-v11-fixture ip link set lo up
+          sudo ip netns exec mrtt-v11-fixture ip addr add 198.18.0.1/24 dev lo
+          sudo ip netns exec mrtt-v11-fixture python3 script/test_mrtt_v11_live.py --bin-dir "$PWD/mrtt-v11-test-bin"
   verify-desktop:
     needs: plan
     if: inputs.desktop_run_id != ''

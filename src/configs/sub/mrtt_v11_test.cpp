@@ -1,5 +1,6 @@
 #include "include/configs/outbounds/mrtt.h"
 #include "include/global/Configs.hpp"
+#include "include/database/DatabaseManager.h"
 #include <QDebug>
 #include <QJsonArray>
 #include <QJsonDocument>
